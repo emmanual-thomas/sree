@@ -52,7 +52,7 @@ function blurGrid(src, cols, rows) {
  * the entire viewport without aspect distortion, then applies unsharp masking
  * and studio focus vignetting so eyes, sunglasses, nose, lips & hair read sharply.
  */
-function buildAsciiCells(img, cols, rows, viewportW, viewportH, cropMetricsRef) {
+function buildAsciiCells(img, cols, rows, viewportW, viewportH) {
   const offscreen = document.createElement('canvas');
   offscreen.width = cols;
   offscreen.height = rows;
@@ -69,10 +69,6 @@ function buildAsciiCells(img, cols, rows, viewportW, viewportH, cropMetricsRef) 
 
   const sx = clamp(iw * anchorX - visW * 0.5, 0, Math.max(0, iw - visW));
   const sy = clamp(ih * anchorY - visH * 0.5, 0, Math.max(0, ih - visH));
-
-  if (cropMetricsRef) {
-    cropMetricsRef.current = { sx, sy, visW, visH, iw, ih };
-  }
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
@@ -194,14 +190,14 @@ export default function AsciiPortraitCanvas({
   scanPosRef,
   mouseRef,
   audioStateRef,
-  cropMetricsRef,
   onReady,
+  onError,
 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return undefined;
+    if (!canvas || !imageSrc) return undefined;
 
     let rafId = 0;
     let cancelled = false;
@@ -262,7 +258,7 @@ export default function AsciiPortraitCanvas({
           cellW = cw / cols;
           cellH = ch / rows;
 
-          cells = buildAsciiCells(img, cols, rows, cssW, cssH, cropMetricsRef);
+          cells = buildAsciiCells(img, cols, rows, cssW, cssH);
           atlasData = buildGlyphAtlas(cellW / dpr, cellH / dpr, dpr);
         }
       };
@@ -441,6 +437,11 @@ export default function AsciiPortraitCanvas({
       init();
     } else {
       img.onload = init;
+      img.onerror = () => {
+        if (!cancelled) {
+          onError?.();
+        }
+      };
     }
 
     return () => {
@@ -449,7 +450,7 @@ export default function AsciiPortraitCanvas({
       removeResizeListener?.();
       resizeObserver?.disconnect();
     };
-  }, [imageSrc, revealRef, shimmerRef, scanPosRef, mouseRef, audioStateRef, cropMetricsRef, onReady]);
+  }, [imageSrc, revealRef, shimmerRef, scanPosRef, mouseRef, audioStateRef, onReady, onError]);
 
   return <canvas ref={canvasRef} className="ascii-canvas" aria-hidden="true" />;
 }

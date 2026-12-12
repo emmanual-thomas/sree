@@ -48,7 +48,7 @@ function createLoveSplashes(seed) {
 
 /**
  * Displays the transparent cat-with-tulips sticker and 36 "love u" splashes
- * across the screen for 5 seconds when the portrait's eyes are clicked.
+ * across the screen for 5 seconds when clicking anywhere on the portrait stage.
  */
 export default function EyeSurpriseOverlay({ activeBurst }) {
   const splashes = useMemo(() => {

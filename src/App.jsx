@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import gsap from 'gsap';
-import portraitSrc from './assets/portrait.jpg';
 import bgmSrc from './assets/bgm.mp3';
 import AsciiPortraitCanvas from './components/AsciiPortraitCanvas.jsx';
 import FlyingHeartsCanvas from './components/FlyingHeartsCanvas.jsx';
@@ -12,25 +11,23 @@ function lerp(a, b, t) {
 }
 
 export default function App() {
+  const [uploadedImageSrc, setUploadedImageSrc] = useState(null);
+  const [uploadVersion, setUploadVersion] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const [assetReady, setAssetReady] = useState(false);
   const [surpriseBurst, setSurpriseBurst] = useState(0);
 
   const stageRef = useRef(null);
-  const frameRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const objectUrlRef = useRef(null);
   const audioFlowLayerRef = useRef(null);
   const motionLayerRef = useRef(null);
   const audioRef = useRef(null);
   const audioGraphRef = useRef(null);
   const pendingCtxRef = useRef(null);
+  const startMusicRef = useRef(null);
   const surpriseTimerRef = useRef(null);
-  const cropMetricsRef = useRef({
-    sx: 0,
-    sy: 0,
-    visW: 645,
-    visH: 452,
-    iw: 645,
-    ih: 452,
-  });
 
   // Shared 60 FPS animation refs read by the ASCII canvas renderer
   const revealRef = useRef(0);
@@ -62,39 +59,108 @@ export default function App() {
     setAssetReady(true);
   }, []);
 
-  // Detect clicks directly on the portrait's eyes (accounting for dynamic crop & transforms)
-  const handleStageClick = useCallback((e) => {
-    const frame = frameRef.current;
-    if (!frame) return;
+  const handleImageError = useCallback(() => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    setUploadedImageSrc(null);
+    setAssetReady(false);
+    setUploadError('Could not load that image. Please try another image file.');
+  }, []);
 
-    const rect = frame.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
+  const processUploadedFile = useCallback((file) => {
+    if (!file) return;
+    if (file.type && !file.type.startsWith('image/')) {
+      setUploadError('Please select a valid image file (JPG, PNG, WebP, etc.).');
+      return;
+    }
 
-    const u = (e.clientX - rect.left) / rect.width;
-    const v = (e.clientY - rect.top) / rect.height;
-    const { sx, sy, visW, visH, iw, ih } = cropMetricsRef.current;
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+    }
 
-    const origX = (sx + u * visW) / iw;
-    const origY = (sy + v * visH) / ih;
+    const nextUrl = URL.createObjectURL(file);
+    objectUrlRef.current = nextUrl;
 
-    const inLeftEye = origX >= 0.42 && origX <= 0.575 && origY >= 0.32 && origY <= 0.45;
-    const inRightEye = origX >= 0.585 && origX <= 0.73 && origY >= 0.29 && origY <= 0.43;
+    revealRef.current = 0;
+    shimmerRef.current = 0;
+    scanPosRef.current = -0.2;
 
-    if (inLeftEye || inRightEye) {
-      setSurpriseBurst((prev) => prev + 1);
-      if (surpriseTimerRef.current) {
-        clearTimeout(surpriseTimerRef.current);
+    setUploadError('');
+    setSurpriseBurst(0);
+    setAssetReady(false);
+    setUploadedImageSrc(nextUrl);
+    setUploadVersion((prev) => prev + 1);
+
+    // Start the background song immediately on image upload
+    startMusicRef.current?.();
+  }, []);
+
+  const handleFileInputChange = useCallback(
+    (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        processUploadedFile(file);
       }
-      surpriseTimerRef.current = setTimeout(() => {
-        setSurpriseBurst(0);
-      }, 5000);
+      e.target.value = '';
+    },
+    [processUploadedFile]
+  );
+
+  const openFilePicker = useCallback((e) => {
+    e?.stopPropagation();
+    fileInputRef.current?.click();
+  }, []);
+
+  const handleDragOver = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragging(false);
     }
   }, []);
+
+  const handleDrop = useCallback(
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDragging(false);
+      const file = e.dataTransfer?.files?.[0];
+      if (file) {
+        processUploadedFile(file);
+      }
+    },
+    [processUploadedFile]
+  );
+
+  // Trigger the cat-with-tulips & "love u" burst on clicking anywhere on the portrait stage
+  const handleStageClick = useCallback(() => {
+    if (!uploadedImageSrc) return;
+
+    setSurpriseBurst((prev) => prev + 1);
+    if (surpriseTimerRef.current) {
+      clearTimeout(surpriseTimerRef.current);
+    }
+    surpriseTimerRef.current = setTimeout(() => {
+      setSurpriseBurst(0);
+    }, 5000);
+  }, [uploadedImageSrc]);
 
   useEffect(() => {
     return () => {
       if (surpriseTimerRef.current) {
         clearTimeout(surpriseTimerRef.current);
+      }
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
       }
     };
   }, []);
@@ -159,42 +225,13 @@ export default function App() {
       window.removeEventListener('click', unlockOnGesture, true);
     };
 
-    const tryAutoplayUnmuted = () => {
-      audioEl.muted = false;
-      audioEl.volume = 1;
-
-      if (!audioEl.paused && !audioEl.muted) {
-        attachAnalyzerIfRunning();
-        cleanupGestureListeners();
-        return;
-      }
-
-      const playPromise = audioEl.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise
-          .then(() => {
-            attachAnalyzerIfRunning();
-            cleanupGestureListeners();
-          })
-          .catch(() => {
-            // If browser blocks unmuted autoplay, pre-stream muted so first gesture unmutes instantly
-            if (audioEl.paused) {
-              audioEl.muted = true;
-              audioEl.play().catch(() => {});
-            }
-          });
-      }
+    const addGestureListeners = () => {
+      window.addEventListener('pointerdown', unlockOnGesture, true);
+      window.addEventListener('mousedown', unlockOnGesture, true);
+      window.addEventListener('touchstart', unlockOnGesture, true);
+      window.addEventListener('keydown', unlockOnGesture, true);
+      window.addEventListener('click', unlockOnGesture, true);
     };
-
-    // Attempt immediate unmuted autoplay on page open
-    tryAutoplayUnmuted();
-
-    const onCanPlay = () => {
-      if (audioEl.paused || audioEl.muted) {
-        tryAutoplayUnmuted();
-      }
-    };
-    audioEl.addEventListener('canplay', onCanPlay, { once: true });
 
     function unlockOnGesture() {
       audioEl.muted = false;
@@ -213,11 +250,29 @@ export default function App() {
       }
     }
 
-    window.addEventListener('pointerdown', unlockOnGesture, true);
-    window.addEventListener('mousedown', unlockOnGesture, true);
-    window.addEventListener('touchstart', unlockOnGesture, true);
-    window.addEventListener('keydown', unlockOnGesture, true);
-    window.addEventListener('click', unlockOnGesture, true);
+    startMusicRef.current = () => {
+      audioEl.muted = false;
+      audioEl.volume = 1;
+      attachAnalyzerIfRunning();
+
+      if (!audioEl.paused) {
+        cleanupGestureListeners();
+        return;
+      }
+
+      const playPromise = audioEl.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise
+          .then(() => {
+            attachAnalyzerIfRunning();
+            cleanupGestureListeners();
+          })
+          .catch(() => {
+            // Fallback: unlock on the very next interaction if the browser deferred playback
+            addGestureListeners();
+          });
+      }
+    };
 
     const tickAudioFlow = (now) => {
       if (cancelled) return;
@@ -294,7 +349,7 @@ export default function App() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
-      audioEl.removeEventListener('canplay', onCanPlay);
+      startMusicRef.current = null;
       cleanupGestureListeners();
     };
   }, []);
@@ -335,7 +390,7 @@ export default function App() {
 
   // GSAP intro assembly reveal + continuous multi-state floating, zoom & 3D motion
   useEffect(() => {
-    if (!assetReady) return undefined;
+    if (!assetReady || !uploadedImageSrc) return undefined;
 
     const ctx = gsap.context(() => {
       const animState = {
@@ -459,38 +514,90 @@ export default function App() {
     }, stageRef);
 
     return () => ctx.revert();
-  }, [assetReady]);
+  }, [assetReady, uploadedImageSrc, uploadVersion]);
 
   return (
-    <main ref={stageRef} className="stage" onClick={handleStageClick}>
-      <audio ref={audioRef} src={bgmSrc} autoPlay loop preload="auto" playsInline />
-      <motion.div
-        className="parallax-layer"
-        style={{
-          x: parallaxTranslateX,
-          y: parallaxTranslateY,
-          rotateY: parallaxRotateY,
-          rotateX: parallaxRotateX,
-          transformPerspective: 1200,
-        }}
-      >
-        <div ref={audioFlowLayerRef} className="audio-flow-layer">
-          <div ref={motionLayerRef} className="motion-layer">
-            <div ref={frameRef} className="ascii-frame">
-              <AsciiPortraitCanvas
-                imageSrc={portraitSrc}
-                revealRef={revealRef}
-                shimmerRef={shimmerRef}
-                scanPosRef={scanPosRef}
-                mouseRef={mouseRef}
-                audioStateRef={audioStateRef}
-                cropMetricsRef={cropMetricsRef}
-                onReady={handleReady}
-              />
+    <main
+      ref={stageRef}
+      className="stage"
+      onClick={handleStageClick}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <audio ref={audioRef} src={bgmSrc} loop preload="auto" playsInline />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="visually-hidden-input"
+        onChange={handleFileInputChange}
+      />
+
+      {uploadedImageSrc ? (
+        <>
+          <motion.div
+            className="parallax-layer"
+            style={{
+              x: parallaxTranslateX,
+              y: parallaxTranslateY,
+              rotateY: parallaxRotateY,
+              rotateX: parallaxRotateX,
+              transformPerspective: 1200,
+            }}
+          >
+            <div ref={audioFlowLayerRef} className="audio-flow-layer">
+              <div ref={motionLayerRef} className="motion-layer">
+                <div className="ascii-frame">
+                  <AsciiPortraitCanvas
+                    key={uploadVersion}
+                    imageSrc={uploadedImageSrc}
+                    revealRef={revealRef}
+                    shimmerRef={shimmerRef}
+                    scanPosRef={scanPosRef}
+                    mouseRef={mouseRef}
+                    audioStateRef={audioStateRef}
+                    onReady={handleReady}
+                    onError={handleImageError}
+                  />
+                </div>
+              </div>
             </div>
+          </motion.div>
+          <button
+            type="button"
+            className="change-photo-btn"
+            onClick={openFilePicker}
+          >
+            Change photo
+          </button>
+        </>
+      ) : (
+        <section className="upload-screen" aria-label="Upload portrait image">
+          <div
+            className={`upload-card${isDragging ? ' is-dragging' : ''}`}
+            onClick={openFilePicker}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openFilePicker(e);
+              }
+            }}
+          >
+            <div className="upload-badge">ASCII LIVING PORTRAIT</div>
+            <h1 className="upload-title">Upload a portrait</h1>
+            <p className="upload-subtitle">
+              Drop an image here or choose a photo to transform it into a living ASCII portrait with music.
+            </p>
+            <span className="upload-button">Choose Image</span>
+            <p className="upload-hint">Supports JPG, PNG, WebP · Music begins on upload</p>
+            {uploadError && <p className="upload-error">{uploadError}</p>}
           </div>
-        </div>
-      </motion.div>
+        </section>
+      )}
+
       <FlyingHeartsCanvas />
       <EyeSurpriseOverlay activeBurst={surpriseBurst} />
     </main>
