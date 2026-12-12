@@ -2,15 +2,23 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import gsap from 'gsap';
 import bgmSrc from './assets/bgm.mp3';
+import kadhaippomaSrc from './assets/Kadhaippoma.mp3';
 import AsciiPortraitCanvas from './components/AsciiPortraitCanvas.jsx';
 import FlyingHeartsCanvas from './components/FlyingHeartsCanvas.jsx';
 import EyeSurpriseOverlay from './components/EyeSurpriseOverlay.jsx';
+
+// Add more imported audio files here and register them in SONGS below
+const SONGS = [
+  { id: 'aval', name: 'Aval', src: bgmSrc },
+  { id: 'kadhaippoma', name: 'Kadhaippoma', src: kadhaippomaSrc },
+];
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
 export default function App() {
+  const [selectedSongId, setSelectedSongId] = useState(SONGS[0].id);
   const [uploadedImageSrc, setUploadedImageSrc] = useState(null);
   const [uploadVersion, setUploadVersion] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -516,6 +524,18 @@ export default function App() {
     return () => ctx.revert();
   }, [assetReady, uploadedImageSrc, uploadVersion]);
 
+  const selectedSong = SONGS.find((song) => song.id === selectedSongId) || SONGS[0];
+  const prevSongSrcRef = useRef(selectedSong.src);
+
+  useEffect(() => {
+    if (prevSongSrcRef.current === selectedSong.src) return;
+    prevSongSrcRef.current = selectedSong.src;
+    if (uploadedImageSrc) {
+      audioRef.current?.load();
+      startMusicRef.current?.();
+    }
+  }, [selectedSong.src, uploadedImageSrc]);
+
   return (
     <main
       ref={stageRef}
@@ -525,7 +545,7 @@ export default function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <audio ref={audioRef} src={bgmSrc} loop preload="auto" playsInline />
+      <audio ref={audioRef} src={selectedSong.src} loop preload="auto" playsInline />
       <input
         ref={fileInputRef}
         type="file"
@@ -564,13 +584,27 @@ export default function App() {
               </div>
             </div>
           </motion.div>
-          <button
-            type="button"
-            className="change-photo-btn"
-            onClick={openFilePicker}
-          >
-            Change photo
-          </button>
+          <div className="stage-controls" onClick={(e) => e.stopPropagation()}>
+            <select
+              className="song-select-compact"
+              aria-label="Select background song"
+              value={selectedSong.id}
+              onChange={(e) => setSelectedSongId(e.target.value)}
+            >
+              {SONGS.map((song) => (
+                <option key={song.id} value={song.id}>
+                  {song.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="change-photo-btn"
+              onClick={openFilePicker}
+            >
+              Change photo
+            </button>
+          </div>
         </>
       ) : (
         <section className="upload-screen" aria-label="Upload portrait image">
@@ -580,7 +614,7 @@ export default function App() {
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault();
                 openFilePicker(e);
               }
@@ -591,8 +625,25 @@ export default function App() {
             <p className="upload-subtitle">
               Drop an image here or choose a photo to transform it into a living ASCII portrait with music.
             </p>
+            <div className="song-selector" onClick={(e) => e.stopPropagation()}>
+              <label htmlFor="upload-song-select" className="song-selector-label">
+                Select song
+              </label>
+              <select
+                id="upload-song-select"
+                className="song-select"
+                value={selectedSong.id}
+                onChange={(e) => setSelectedSongId(e.target.value)}
+              >
+                {SONGS.map((song) => (
+                  <option key={song.id} value={song.id}>
+                    {song.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <span className="upload-button">Choose Image</span>
-            <p className="upload-hint">Supports JPG, PNG, WebP · Music begins on upload</p>
+            <p className="upload-hint">Supports JPG, PNG, WebP · {selectedSong.name} begins on upload</p>
             {uploadError && <p className="upload-error">{uploadError}</p>}
           </div>
         </section>
